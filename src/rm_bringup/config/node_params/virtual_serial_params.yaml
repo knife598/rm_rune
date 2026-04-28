@@ -1,6 +1,13 @@
+# /**:
+#   ros__parameters:
+#     roll: 0.0
+#     pitch: 0.0
+#     yaw: 0.0
+#     vision_mode: 1 #  AUTO_AIM_RED = 0,AUTO_AIM_BLUE = 1,SMALL_RUNE_RED = 2,SMALL_RUNE_BLUE = 3,BIG_RUNE_RED = 4,BIG_RUNE_BLUE = 5,
+
 /**:
   ros__parameters:
     roll: 0.0
     pitch: 0.0
-    yaw: 180.0
+    yaw: 0.0
     vision_mode: 0

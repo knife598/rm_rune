@@ -16,9 +16,14 @@
 #define RUNE_DETECTOR_RUNE_DETECTOR_NODE_HPP_
 
 // std
+#include <cstdint>
 #include <algorithm>
 #include <array>
+#include <future>
+#include <mutex>
+#include <queue>
 #include <string>
+#include <unordered_map>
 #include <vector>
 // ros2
 #include <image_transport/image_transport.hpp>
@@ -45,10 +50,27 @@ public:
   RuneDetectorNode(const rclcpp::NodeOptions &options);
 
 private:
+  struct DetectionContext
+  {
+    std::string frame_id;
+    EnemyColor detect_color;
+    bool is_big_rune;
+    bool detect_r_tag;
+    int binary_thresh;
+    bool debug;
+  };
+
+  struct PendingDetectionRequest
+  {
+    std::uint64_t request_id;
+    std::future<bool> future;
+  };
+
   std::unique_ptr<RuneDetector> initDetector();
 
   void imageCallback(const sensor_msgs::msg::Image::ConstSharedPtr img_msg);
   void inferResultCallback(std::vector<RuneObject> &rune_objects,
+                           std::uint64_t request_id,
                            int64_t timestamp_nanosec,
                            const cv::Mat &img);
 
@@ -69,7 +91,6 @@ private:
   rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr img_sub_;
 
   //Target publisher
-  std::string frame_id_;
   rclcpp::Publisher<rm_interfaces::msg::RuneTarget>::SharedPtr rune_pub_;
 
   // Enable/Disable Rune Detector
@@ -77,8 +98,13 @@ private:
 
   // Rune detector
   int requests_limit_;
-  std::queue<std::future<bool>> detect_requests_;
+  std::queue<PendingDetectionRequest> detect_requests_;
   std::unique_ptr<RuneDetector> rune_detector_;
+
+  // Shared state accessed by ROS callbacks and async inference workers.
+  std::mutex state_mutex_;
+  std::uint64_t next_request_id_ = 0;
+  std::unordered_map<std::uint64_t, DetectionContext> pending_detections_;
 
   // Rune params
   EnemyColor detect_color_;

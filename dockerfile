@@ -91,7 +91,7 @@ RUN echo "source /opt/ros/humble/setup.zsh" >> /root/.zshrc && \
     chsh -s /usr/bin/zsh || true
 
 # ============================
-# 安装 ROS2 Humble 系统依赖
+# 安装 ROS2 Humble 系统依赖       ros-humble-foxglove-bridge \ 为新添加的
 # ============================
 RUN apt-get update && apt-get install -y \
     ros-humble-image-transport \
@@ -106,6 +106,7 @@ RUN apt-get update && apt-get install -y \
     ros-humble-io-context \
     ros-humble-serial-driver \
     ros-humble-angles \
+    ros-humble-foxglove-bridge \       
     && rm -rf /var/lib/apt/lists/*
 
 # ============================

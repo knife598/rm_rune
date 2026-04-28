@@ -50,8 +50,14 @@ TEST(RuneDetectorNodeTest, NodeStartupTest) {
   // Set detect callback
   std::vector<RuneObject> runes;
   rune_detector->setCallback([&runes](std::vector<RuneObject> &objs,
+                                      std::uint64_t request_id,
                                       int64_t timestamp_nanosec,
-                                      const cv::Mat &src_img) { runes = objs; });
+                                      const cv::Mat &src_img) {
+    (void)request_id;
+    (void)timestamp_nanosec;
+    (void)src_img;
+    runes = objs;
+  });
 
   // init detector
   rune_detector->init();
@@ -62,7 +68,7 @@ TEST(RuneDetectorNodeTest, NodeStartupTest) {
   cv::Mat test_image = cv::imread(test_image_path.string(), cv::IMREAD_COLOR);
   cv::cvtColor(test_image, test_image, cv::COLOR_BGR2RGB);
 
-  auto future = rune_detector->pushInput(test_image, 0);
+  auto future = rune_detector->pushInput(test_image, 1, 0);
   future.get();
 
   EXPECT_EQ(runes.size(), static_cast<size_t>(3));

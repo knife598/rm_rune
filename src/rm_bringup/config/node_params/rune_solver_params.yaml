@@ -1,8 +1,9 @@
 /**:
   ros__parameters:
     debug: true
-    auto_type_determined: true 
+    auto_type_determined: false  # 模式已明确区分大小符，不再等待自动判型
     predict_time: 0.0
+    tf_time_offset: 0.005  # TF 比图像慢时，查 TF 前回退 5ms
     compensator_type: resistance
     gravity: 9.8
     bullet_speet: 28.0

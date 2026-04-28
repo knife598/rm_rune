@@ -4,3 +4,15 @@ install/**
 log/**
 .cache/**
 images/**
+g2o/**
+Sophus/**
+
+# Local videos and archives
+1.mp4
+202603112150.mp4
+36454403811-1-192.mp4
+Video_20260313160220592.avi
+njust.avi
+Sophus.zip
+g2o.zip
+rune.tar

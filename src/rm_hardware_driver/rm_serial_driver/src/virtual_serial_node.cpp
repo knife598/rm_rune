@@ -46,10 +46,11 @@ public:
     this->declare_parameter("vision_mode", static_cast<int>(0));
 
     has_rune_ = this->declare_parameter("has_rune", true);
+    const auto target_frame = this->declare_parameter("target_frame", "odom_vision");
 
-    serial_receive_data_msg_.header.frame_id = "odom";
+    serial_receive_data_msg_.header.frame_id = target_frame;
     serial_receive_data_msg_.bullet_speed = 25.0;
-    transform_stamped_.header.frame_id = "odom";
+    transform_stamped_.header.frame_id = target_frame;
     transform_stamped_.child_frame_id = "gimbal_link";
     serial_receive_data_msg_.mode = 0;
     serial_receive_data_msg_.roll = this->declare_parameter("roll", 0.0);
@@ -75,7 +76,7 @@ public:
       set_mode_clients_.emplace(client2->get_service_name(), client2);
     }
 
-    timer_ = this->create_wall_timer(std::chrono::milliseconds(1), [this]() {
+    timer_ = this->create_wall_timer(std::chrono::milliseconds(1), [this, target_frame]() {
       serial_receive_data_msg_.header.stamp = this->now();
       int mode = this->get_parameter("vision_mode").as_int();
       double roll = this->get_parameter("roll").as_double();
@@ -87,7 +88,7 @@ public:
       tf2::Quaternion q;
       q.setRPY(roll * M_PI / 180.0, -pitch * M_PI / 180.0, yaw * M_PI / 180.0);
       transform_stamped_.transform.rotation = tf2::toMsg(q);
-      transform_stamped_.header.frame_id = "odom";
+      transform_stamped_.header.frame_id = target_frame;
       transform_stamped_.child_frame_id = "gimbal_link";
       // serial_receive_data_msg.mode = mode;
       serial_receive_data_pub_->publish(serial_receive_data_msg_);
@@ -98,8 +99,8 @@ public:
       Eigen::Vector3d rpy  = utils::getRPY(q_eigen.toRotationMatrix());
       q.setRPY(rpy[0], 0, 0);
       transform_stamped_.transform.rotation = tf2::toMsg(q);
-      transform_stamped_.header.frame_id = "odom";
-      transform_stamped_.child_frame_id = "odom_rectify";
+      transform_stamped_.header.frame_id = target_frame;
+      transform_stamped_.child_frame_id = target_frame + "_rectify";
       tf_broadcaster_->sendTransform(transform_stamped_);
 
       for (auto &[service_name, client] : set_mode_clients_) {

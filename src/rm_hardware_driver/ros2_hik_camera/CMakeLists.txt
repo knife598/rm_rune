@@ -14,12 +14,14 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 find_package(ament_cmake_auto REQUIRED)
 ament_auto_find_build_dependencies()
+find_package(camera_info_manager REQUIRED)
 
 ament_auto_add_library(${PROJECT_NAME} SHARED
   src/hik_camera_node.cpp
 )
 
 target_include_directories(${PROJECT_NAME} PUBLIC hikSDK/include)
+ament_target_dependencies(${PROJECT_NAME} camera_info_manager)
 
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64")
   target_link_directories(${PROJECT_NAME} PUBLIC hikSDK/lib/amd64)

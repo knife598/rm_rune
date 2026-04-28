@@ -43,6 +43,8 @@ RuneSolverNode::RuneSolverNode(const rclcpp::NodeOptions &options) : Node("rune_
   // RuneSolver
   auto rune_solver_params = RuneSolver::RuneSolverParams{
     .compensator_type = declare_parameter("compensator_type", "ideal"),
+    .target_frame = declare_parameter("target_frame", "odom_vision"),
+    .tf_time_offset = declare_parameter("tf_time_offset", 0.0),
     .gravity = declare_parameter("gravity", 9.8),
     .bullet_speed = declare_parameter("bullet_speet", 28.0),
     .angle_offset_thres = declare_parameter("angle_offset_thres", 0.78),
@@ -175,7 +177,8 @@ void RuneSolverNode::timerCallback() {
   // Init message
   rm_interfaces::msg::GimbalCmd control_msg;
   geometry_msgs::msg::PointStamped target_msg;
-  target_msg.header.frame_id = "odom";
+  const auto &target_frame = rune_solver_->rune_solver_params.target_frame;
+  target_msg.header.frame_id = target_frame;
 
   // If target never detected
   if (last_rune_target_.header.frame_id.empty()) {
@@ -250,7 +253,7 @@ void RuneSolverNode::timerCallback() {
       marker_array.markers.push_back(aimming_line_marker_);
       marker_pub_->publish(marker_array);
     } else {
-      obs_pos_marker_.header.frame_id = "odom";
+      obs_pos_marker_.header.frame_id = target_frame;
       obs_pos_marker_.header.stamp = last_rune_target_.header.stamp;
       obs_pos_marker_.action = visualization_msgs::msg::Marker::ADD;
       obs_pos_marker_.lifetime = rclcpp::Duration::from_seconds(0.1);
@@ -259,7 +262,7 @@ void RuneSolverNode::timerCallback() {
       obs_pos_marker_.pose.position.z = cur_pos.z();
 
       Eigen::Vector3d r_tag_pos = rune_solver_->getCenterPosition();
-      r_tag_pos_marker_.header.frame_id = "odom";
+      r_tag_pos_marker_.header.frame_id = target_frame;
       r_tag_pos_marker_.header.stamp = last_rune_target_.header.stamp;
       r_tag_pos_marker_.action = visualization_msgs::msg::Marker::ADD;
       r_tag_pos_marker_.lifetime = rclcpp::Duration::from_seconds(0.1);
@@ -270,7 +273,7 @@ void RuneSolverNode::timerCallback() {
       marker_array.markers.push_back(obs_pos_marker_);
       marker_array.markers.push_back(r_tag_pos_marker_);
       if (rune_solver_->tracker_state == RuneSolver::TRACKING) {
-        pred_pos_marker_.header.frame_id = "odom";
+        pred_pos_marker_.header.frame_id = target_frame;
         pred_pos_marker_.header.stamp = predict_timestamp;
         pred_pos_marker_.action = visualization_msgs::msg::Marker::ADD;
         pred_pos_marker_.lifetime = rclcpp::Duration::from_seconds(0.1);
@@ -281,7 +284,7 @@ void RuneSolverNode::timerCallback() {
 
         aimming_line_marker_.action = visualization_msgs::msg::Marker::ADD;
         aimming_line_marker_.points.clear();
-        aimming_line_marker_.header.frame_id = "odom";
+        aimming_line_marker_.header.frame_id = target_frame;
         aimming_line_marker_.header.stamp = this->now();
         aimming_line_marker_.lifetime = rclcpp::Duration::from_seconds(0.1);
         geometry_msgs::msg::Point aimming_line_start, aimming_line_end;
@@ -338,6 +341,8 @@ rcl_interfaces::msg::SetParametersResult RuneSolverNode::onSetParameters(
       predict_offset_ = param.as_double();
     } else if (param.get_name() == "debug") {
       debug_ = param.as_bool();
+    } else if (param.get_name() == "tf_time_offset") {
+      rune_solver_->rune_solver_params.tf_time_offset = param.as_double();
     } else if (param.get_name() == "gravity") {
       rune_solver_->rune_solver_params.gravity = param.as_double();
     } else if (param.get_name() == "bullet_speed") {

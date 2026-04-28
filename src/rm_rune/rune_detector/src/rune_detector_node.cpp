@@ -21,6 +21,7 @@
 // std
 #include <algorithm>
 #include <array>
+#include <exception>
 #include <filesystem>
 #include <numeric>
 #include <vector>
@@ -39,7 +40,7 @@ RuneDetectorNode::RuneDetectorNode(const rclcpp::NodeOptions &options)
   FYT_REGISTER_LOGGER("rune_detector", "~/fyt2024-log", INFO);
   FYT_INFO("rune_detector", "Starting RuneDetectorNode!");
 
-  frame_id_ = declare_parameter("frame_id", "camera_optical_frame");
+  declare_parameter("frame_id", "camera_optical_frame");
   detect_r_tag_ = declare_parameter("detect_r_tag", true);
   binary_thresh_ = declare_parameter("min_lightness", 100);
   requests_limit_ = declare_parameter("requests_limit", 5);
@@ -97,29 +98,62 @@ std::unique_ptr<RuneDetector> RuneDetectorNode::initDetector() {
                                        this,
                                        std::placeholders::_1,
                                        std::placeholders::_2,
-                                       std::placeholders::_3));
+                                       std::placeholders::_3,
+                                       std::placeholders::_4));
   // init detector
   rune_detector->init();
   return rune_detector;
 }
 
 void RuneDetectorNode::imageCallback(const sensor_msgs::msg::Image::ConstSharedPtr msg) {
-  if (is_rune_ == false) {
-    return;
+  DetectionContext context{};
+  std::uint64_t request_id = 0;
+  {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    if (!is_rune_) {
+      return;
+    }
+    request_id = next_request_id_++;
+    context.frame_id = msg->header.frame_id;
+    context.detect_color = detect_color_;
+    context.is_big_rune = is_big_rune_;
+    context.detect_r_tag = detect_r_tag_;
+    context.binary_thresh = binary_thresh_;
+    context.debug = debug_;
   }
 
   // Limits request size
   while (detect_requests_.size() > static_cast<size_t>(requests_limit_)) {
-    detect_requests_.front().get();
+    auto &pending_request = detect_requests_.front();
+    try {
+      const bool callback_ran = pending_request.future.get();
+      if (!callback_ran) {
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        pending_detections_.erase(pending_request.request_id);
+      }
+    } catch (const std::exception &e) {
+      {
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        pending_detections_.erase(pending_request.request_id);
+      }
+      FYT_ERROR("rune_detector", "Inference request {} failed: {}",
+                pending_request.request_id, e.what());
+    }
     detect_requests_.pop();
   }
 
   auto timestamp = rclcpp::Time(msg->header.stamp);
-  frame_id_ = msg->header.frame_id;
   auto img = cv_bridge::toCvCopy(msg, "rgb8")->image;
+  {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    pending_detections_.emplace(request_id, context);
+  }
 
   // Push image to detector
-  detect_requests_.push(rune_detector_->pushInput(img, timestamp.nanoseconds()));
+  detect_requests_.push(PendingDetectionRequest{
+    request_id,
+    rune_detector_->pushInput(img, request_id, timestamp.nanoseconds()),
+  });
 };
 
 rcl_interfaces::msg::SetParametersResult RuneDetectorNode::onSetParameters(
@@ -127,6 +161,7 @@ rcl_interfaces::msg::SetParametersResult RuneDetectorNode::onSetParameters(
   rcl_interfaces::msg::SetParametersResult result;
   for (const auto &param : parameters) {
     if (param.get_name() == "binary_thresh") {
+      std::lock_guard<std::mutex> lock(state_mutex_);
       binary_thresh_ = param.as_int();
     }
   }
@@ -135,25 +170,37 @@ rcl_interfaces::msg::SetParametersResult RuneDetectorNode::onSetParameters(
 }
 
 void RuneDetectorNode::inferResultCallback(std::vector<RuneObject> &objs,
+                                           std::uint64_t request_id,
                                            int64_t timestamp_nanosec,
                                            const cv::Mat &src_img) {
   auto timestamp = rclcpp::Time(timestamp_nanosec);
+  DetectionContext context{};
+  {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    auto context_it = pending_detections_.find(request_id);
+    if (context_it == pending_detections_.end()) {
+      FYT_WARN("rune_detector", "Dropped stale inference result for request {}", request_id);
+      return;
+    }
+    context = context_it->second;
+    pending_detections_.erase(context_it);
+  }
   // Used to draw debug info
   cv::Mat debug_img;
-  if (debug_) {
+  if (context.debug) {
     debug_img = src_img.clone();
   }
 
   rm_interfaces::msg::RuneTarget rune_msg;
-  rune_msg.header.frame_id = frame_id_;
+  rune_msg.header.frame_id = context.frame_id;
   rune_msg.header.stamp = timestamp;
-  rune_msg.is_big_rune = is_big_rune_;
+  rune_msg.is_big_rune = context.is_big_rune;
 
   // Erase all object that not match the color
   objs.erase(
     std::remove_if(objs.begin(),
                    objs.end(),
-                   [c = detect_color_](const auto &obj) -> bool { return obj.color != c; }),
+                   [c = context.detect_color](const auto &obj) -> bool { return obj.color != c; }),
     objs.end());
 
   if (!objs.empty()) {
@@ -161,13 +208,17 @@ void RuneDetectorNode::inferResultCallback(std::vector<RuneObject> &objs,
     std::sort(objs.begin(), objs.end(), [](const RuneObject &a, const RuneObject &b) {
       return a.prob > b.prob;
     });
+    // std::cout << objs.size() << std::endl;
+    // for (auto p : objs) {
+    //   std::cout << p.prob << std::endl;
+    // }
 
     cv::Point2f r_tag;
     cv::Mat binary_roi = cv::Mat::zeros(1, 1, CV_8UC3);
-    if (detect_r_tag_) {
+    if (context.detect_r_tag) {
       // Detect R tag using traditional method
       std::tie(r_tag, binary_roi) =
-        rune_detector_->detectRTag(src_img, binary_thresh_, objs.at(0).pts.r_center);
+        rune_detector_->detectRTag(src_img, context.binary_thresh, objs.at(0).pts.r_center);
     } else {
       // Use the average center of all objects as the center of the R tag
       r_tag = std::accumulate(objs.begin(),
@@ -181,7 +232,7 @@ void RuneDetectorNode::inferResultCallback(std::vector<RuneObject> &objs,
     std::for_each(objs.begin(), objs.end(), [r = r_tag](RuneObject &obj) { obj.pts.r_center = r; });
 
     // Draw binary roi
-    if (debug_ && !debug_img.empty()) {
+    if (context.debug && !debug_img.empty()) {
       cv::Rect roi =
         cv::Rect(debug_img.cols - binary_roi.cols, 0, binary_roi.cols, binary_roi.rows);
       binary_roi.copyTo(debug_img(roi));
@@ -190,7 +241,7 @@ void RuneDetectorNode::inferResultCallback(std::vector<RuneObject> &objs,
 
     // The final target is the inactivated rune with the highest probability
     auto result_it =
-      std::find_if(objs.begin(), objs.end(), [c = detect_color_](const auto &obj) -> bool {
+      std::find_if(objs.begin(), objs.end(), [c = context.detect_color](const auto &obj) -> bool {
         return obj.type == RuneType::INACTIVATED && obj.color == c;
       });
 
@@ -216,9 +267,10 @@ void RuneDetectorNode::inferResultCallback(std::vector<RuneObject> &objs,
     rune_msg.is_lost = true;
   }
 
+  auto result_header = rune_msg.header;
   rune_pub_->publish(std::move(rune_msg));
 
-  if (debug_) {
+  if (context.debug) {
     if (debug_img.empty()) {
       // Avoid debug_mode change in processing
       return;
@@ -262,7 +314,7 @@ void RuneDetectorNode::inferResultCallback(std::vector<RuneObject> &objs,
                 0.8,
                 cv::Scalar(0, 255, 255),
                 2);
-    result_img_pub_.publish(cv_bridge::CvImage(rune_msg.header, "rgb8", debug_img).toImageMsg());
+    result_img_pub_.publish(cv_bridge::CvImage(result_header, "rgb8", debug_img).toImageMsg());
   }
 }
 
@@ -289,36 +341,51 @@ void RuneDetectorNode::setModeCallback(
 
   switch (mode) {
     case VisionMode::SMALL_RUNE_RED: {
-      is_rune_ = true;
-      is_big_rune_ = false;
-      detect_color_ = EnemyColor::RED;
+      {
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        is_rune_ = true;
+        is_big_rune_ = false;
+        detect_color_ = EnemyColor::RED;
+      }
       createImageSub();
       break;
     }
     case VisionMode::SMALL_RUNE_BLUE: {
-      is_rune_ = true;
-      is_big_rune_ = false;
-      detect_color_ = EnemyColor::BLUE;
+      {
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        is_rune_ = true;
+        is_big_rune_ = false;
+        detect_color_ = EnemyColor::BLUE;
+      }
       createImageSub();
       break;
     }
     case VisionMode::BIG_RUNE_RED: {
-      is_rune_ = true;
-      is_big_rune_ = true;
-      detect_color_ = EnemyColor::RED;
+      {
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        is_rune_ = true;
+        is_big_rune_ = true;
+        detect_color_ = EnemyColor::RED;
+      }
       createImageSub();
       break;
     }
     case VisionMode::BIG_RUNE_BLUE: {
-      is_rune_ = true;
-      is_big_rune_ = true;
-      detect_color_ = EnemyColor::BLUE;
+      {
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        is_rune_ = true;
+        is_big_rune_ = true;
+        detect_color_ = EnemyColor::BLUE;
+      }
       createImageSub();
       break;
     }
     default: {
-      is_rune_ = false;
-      is_big_rune_ = false;
+      {
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        is_rune_ = false;
+        is_big_rune_ = false;
+      }
       img_sub_.reset();
       break;
     }

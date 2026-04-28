@@ -7,4 +7,3 @@
     detector:
       model: "package://rune_detector/model/yolox_rune_3.6m.onnx" # GPU模式下请用xml文件
       device_type: "CPU"
-

@@ -59,6 +59,8 @@ class RuneSolver {
 public:
   struct RuneSolverParams {
     std::string compensator_type;
+    std::string target_frame;
+    double tf_time_offset;
     double gravity;
     double bullet_speed;
     double angle_offset_thres;

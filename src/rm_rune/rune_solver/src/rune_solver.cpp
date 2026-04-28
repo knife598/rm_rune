@@ -61,6 +61,8 @@ double RuneSolver::init(const rm_interfaces::msg::RuneTarget::SharedPtr received
 
     // Filter out outliers
     Eigen::Vector3d t = T_odom_2_rune.block(0, 3, 3, 1);
+
+    // std::cout << t.norm() << std::endl;
     if (t.norm() < MIN_RUNE_DISTANCE || t.norm() > MAX_RUNE_DISTANCE) {
       FYT_ERROR("rune_solver", "Rune position is out of range");
       return 0;
@@ -104,6 +106,7 @@ double RuneSolver::update(const rm_interfaces::msg::RuneTarget::SharedPtr receiv
 
       // Filter out outliers
       Eigen::Vector3d t = T_odom_2_rune.block(0, 3, 3, 1);
+      // std::cout << t.norm() << std::endl;
       if (t.norm() < MIN_RUNE_DISTANCE || t.norm() > MAX_RUNE_DISTANCE) {
         FYT_ERROR("rune_solver", "Rune position is out of range");
         return 0;
@@ -195,7 +198,16 @@ Eigen::Matrix4d RuneSolver::solvePose(const rm_interfaces::msg::RuneTarget &pred
       // Init pose msg
       geometry_msgs::msg::PoseStamped ps;
       ps.header.frame_id = "camera_optical_frame";
-      ps.header.stamp = predicted_target.header.stamp;
+      rclcpp::Time tf_query_time(predicted_target.header.stamp);
+      if (rune_solver_params.tf_time_offset > 0.0) {
+        const auto tf_offset = rclcpp::Duration::from_seconds(rune_solver_params.tf_time_offset);
+        if (tf_query_time.nanoseconds() > tf_offset.nanoseconds()) {
+          tf_query_time = tf_query_time - tf_offset;
+        } else {
+          tf_query_time = rclcpp::Time(0, 0, tf_query_time.get_clock_type());
+        }
+      }
+      ps.header.stamp = tf_query_time;
 
       // Fill pose msg
       ps.pose.orientation.x = quat.x();
@@ -206,8 +218,17 @@ Eigen::Matrix4d RuneSolver::solvePose(const rm_interfaces::msg::RuneTarget &pred
       ps.pose.position.y = tvec.at<double>(1);
       ps.pose.position.z = tvec.at<double>(2);
 
-      // Transform to odom
-      ps = tf2_buffer_->transform(ps, "odom");
+      // Transform to the configured world frame. If the exact image timestamp is slightly ahead
+      // of the newest TF, fall back to the latest transform so EKF updates do not get dropped.
+      try {
+        ps = tf2_buffer_->transform(ps, rune_solver_params.target_frame);
+      } catch (const tf2::TransformException &) {
+        geometry_msgs::msg::PoseStamped transformed_ps;
+        const auto latest_tf = tf2_buffer_->lookupTransform(
+          rune_solver_params.target_frame, ps.header.frame_id, tf2::TimePointZero);
+        tf2::doTransform(ps, transformed_ps, latest_tf);
+        ps = transformed_ps;
+      }
 
       // Fill pose
       pose(0, 3) = ps.pose.position.x;
@@ -224,7 +245,10 @@ Eigen::Matrix4d RuneSolver::solvePose(const rm_interfaces::msg::RuneTarget &pred
       pose.block(0, 0, 3, 3) = rot_odom;
 
     } catch (tf2::TransformException &ex) {
-      FYT_ERROR("rune_solver", "rune to odom error: {}", ex.what());
+      FYT_ERROR("rune_solver",
+                "rune to {} error: {}",
+                rune_solver_params.target_frame,
+                ex.what());
       throw ex;
     }
   } else {
@@ -238,7 +262,8 @@ rm_interfaces::msg::GimbalCmd RuneSolver::solveGimbalCmd(const Eigen::Vector3d &
   // Get current yaw and pitch of gimbal
   double current_yaw = 0.0, current_pitch = 0.0;
   try {
-    auto gimbal_tf = tf2_buffer_->lookupTransform("odom", "gimbal_link", tf2::TimePointZero);
+    auto gimbal_tf =
+      tf2_buffer_->lookupTransform(rune_solver_params.target_frame, "gimbal_link", tf2::TimePointZero);
     auto msg_q = gimbal_tf.transform.rotation;
 
     tf2::Quaternion tf_q;

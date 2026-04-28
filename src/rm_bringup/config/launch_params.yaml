@@ -1,17 +1,52 @@
 odom2camera:
-  xyz: "\"0.10 0.0  0.05\""
-  rpy: "\"0.0  0.0  0.0\""
+  # 白天红/旋转
+  # xyz: "\"-0.065 -0.04  0.20\""    #x:0.09136      y:-0.04   -0.06  z:0.095  -0.05136  0.26    0.10  0.16
+  # rpy: "\"0  -0.008  0.0\""
+  #平移旋转
+  # xyz: "\"-0.065 -0.04  0.15\""    #x:0.09136      y:-0.04   -0.06  z:0.095  -0.05136  0.26    0.10  0.16
+  # rpy: "\"0  -0.008  0.0\""
+  #白天蓝
+  xyz: "\"-0.065 -0.02  0.10\""
+  rpy: "\"0  -0.045  0.0\""
+  # 晚上蓝
+  # xyz: "\"-0.065 -0.04  0.26\""    #x:0.09136      y:-0.04   -0.06  z:0.095  -0.05136  0.26    0.10  0.16
+  # rpy: "\"0  -0.00  0.0\""
 
 # 设置启动参数
 # 命名空间 所有节点、话题都会以这个命名空间开头，如/some_namespace/image_raw
 namespace: ''
+# 算法链统一使用的世界坐标系，需要与外部/串口TF保持一致
+target_frame: odom_vision
 # true: 读取视频 false: 读取相机
-video_play: true
+video_play: false
 # true: 虚拟下位机 false: 实车 
-virtual_serial: true 
+virtual_serial: false
 # true: 英雄解算 false: 传统解算
 hero_solver: false
 # true: 开启打符 false：关闭打符
-rune: true
+rune: true 
 # true: 启动导航tf false：不启动导航tf
 navigation: false
+# hik : 海康工业相机 mv ： 迈德威视工业相机
+camera: hik
+
+# 外部数据接入
+# true: 使用宿主机/外部图像 false: 启动容器内图像源
+use_external_camera: true
+# true: 使用宿主机/外部串口姿态 false: 启动容器内串口节点
+use_external_serial: true
+# true: 启动 bridge，把外部非标准输入归一成项目内部接口
+use_external_bridge: true
+
+# 外部标准接口
+external_image_topic: /image_raw
+external_camera_info_topic: /camera_info
+external_serial_topic: /serial/receive
+external_tf_topic: /tf
+
+# 外部非标准接口
+external_compressed_image_topic: /image_compressed
+external_gimbal_pose_topic: /gimbal_pose
+external_odom_pose_topic: /odom_pose
+external_camera_pose_topic: /camera_pose
+external_default_bullet_speed: 25.0

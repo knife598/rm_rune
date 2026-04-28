@@ -16,6 +16,7 @@ find_package(ament_cmake_auto REQUIRED)
 ament_auto_find_build_dependencies()
 
 find_package(OpenCV REQUIRED)
+find_package(camera_info_manager REQUIRED)
 
 ament_auto_add_library(${PROJECT_NAME} SHARED
   src/daheng_camera.cpp
@@ -24,6 +25,7 @@ ament_auto_add_library(${PROJECT_NAME} SHARED
 )
 
 target_include_directories(${PROJECT_NAME} PUBLIC include ${OpenCV_INCLUDE_DIRS})
+ament_target_dependencies(${PROJECT_NAME} camera_info_manager)
 
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64")
   target_link_directories(${PROJECT_NAME} PUBLIC lib/x86_64)

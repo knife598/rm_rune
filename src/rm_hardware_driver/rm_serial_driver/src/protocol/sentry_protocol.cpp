@@ -73,7 +73,9 @@ bool ProtocolSentry::receive(rm_interfaces::msg::SerialReceiveData &data) {
      // game status
     uint8_t enemy_color;
     packet.unloadData(enemy_color, 1);
-    data.mode = (enemy_color == ENEMY_BLUE ? 1 : 0);
+    //小符蓝
+    data.mode = 0;
+    //data.mode = (enemy_color == ENEMY_BLUE ? 1 : 0);
 
     packet.unloadData(data.pitch, 4);
     packet.unloadData(data.yaw, 8);

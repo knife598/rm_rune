@@ -167,10 +167,10 @@ static void generateProposals(
 
     RuneObject obj;
 
-    obj.pts.r_center = cv::Point2f(apex_dst(0, 0), apex_dst(1, 0));
-    obj.pts.bottom_left = cv::Point2f(apex_dst(0, 1), apex_dst(1, 1));
-    obj.pts.top_left = cv::Point2f(apex_dst(0, 2), apex_dst(1, 2));
-    obj.pts.top_right = cv::Point2f(apex_dst(0, 3), apex_dst(1, 3));
+    obj.pts.r_center     = cv::Point2f(apex_dst(0, 0), apex_dst(1, 0));
+    obj.pts.bottom_left  = cv::Point2f(apex_dst(0, 1), apex_dst(1, 1));
+    obj.pts.top_left     = cv::Point2f(apex_dst(0, 2), apex_dst(1, 2));
+    obj.pts.top_right    = cv::Point2f(apex_dst(0, 3), apex_dst(1, 3));
     obj.pts.bottom_right = cv::Point2f(apex_dst(0, 4), apex_dst(1, 4));
 
     auto rect = cv::boundingRect(obj.pts.toVector2f());
@@ -269,8 +269,8 @@ void RuneDetector::init() {
   generateGridsAndStride(INPUT_W, INPUT_H, strides_, grid_strides_);
 }
 
-std::future<bool> RuneDetector::pushInput(const cv::Mat &rgb_img,
-                                          int64_t timestamp_nanosec) {
+std::future<bool> RuneDetector::pushInput(
+    const cv::Mat &rgb_img, std::uint64_t request_id, int64_t timestamp_nanosec) {
   if (rgb_img.empty()) {
     // return false when img is empty
     return std::async([]() { return false; });
@@ -283,7 +283,7 @@ std::future<bool> RuneDetector::pushInput(const cv::Mat &rgb_img,
 
   // Start async detect
   return std::async(std::launch::async, &RuneDetector::processCallback, this,
-                    resized_img, transform_matrix, timestamp_nanosec, rgb_img);
+                    resized_img, transform_matrix, request_id, timestamp_nanosec, rgb_img);
 }
 
 void RuneDetector::setCallback(CallbackType callback) {
@@ -292,6 +292,7 @@ void RuneDetector::setCallback(CallbackType callback) {
 
 bool RuneDetector::processCallback(const cv::Mat resized_img,
                                    Eigen::Matrix3f transform_matrix,
+                                   std::uint64_t request_id,
                                    int64_t timestamp_nanosec,
                                    const cv::Mat &src_img) {
   // BGR->RGB, u8(0-255)->f32(0.0-1.0), HWC->NCHW
@@ -307,11 +308,10 @@ bool RuneDetector::processCallback(const cv::Mat resized_img,
 
   // Start inference
   // Lock because of the thread race condition within the openvino library
-  mtx_.lock();
+  std::lock_guard<std::mutex> lock(mtx_);
   auto infer_request = compiled_model_->create_infer_request();
   infer_request.set_input_tensor(input_tensor);
   infer_request.infer();
-  mtx_.unlock();
 
   auto output = infer_request.get_output_tensor();
 
@@ -364,7 +364,7 @@ bool RuneDetector::processCallback(const cv::Mat resized_img,
 
   // Call callback function
   if (this->infer_callback_) {
-    this->infer_callback_(objs_result, timestamp_nanosec, src_img);
+    this->infer_callback_(objs_result, request_id, timestamp_nanosec, src_img);
     return true;
   }
 

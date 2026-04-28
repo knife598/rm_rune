@@ -20,6 +20,7 @@
 #define RUNE_DETECTOR_RUNE_DETECTOR_HPP_
 
 // std
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <future>
@@ -43,7 +44,8 @@ struct GridAndStride {
 
 class RuneDetector {
 public:
-  using CallbackType = std::function<void(std::vector<RuneObject> &, int64_t, const cv::Mat &)>;
+  using CallbackType =
+    std::function<void(std::vector<RuneObject> &, std::uint64_t, int64_t, const cv::Mat &)>;
 
 public:
   // Construct a new OpenVINO Detector object
@@ -57,7 +59,8 @@ public:
   void init();
 
   // Push an inference request to the detector
-  std::future<bool> pushInput(const cv::Mat &rgb_img, int64_t timestamp_nanosec);
+  std::future<bool> pushInput(
+    const cv::Mat &rgb_img, std::uint64_t request_id, int64_t timestamp_nanosec);
 
   void setCallback(CallbackType callback);
 
@@ -69,10 +72,12 @@ public:
 
 private:
   // Do inference and call the infer_callback_ after inference
-  bool processCallback(const cv::Mat resized_img,
-                       Eigen::Matrix3f transform_matrix,
-                       int64_t timestamp_nanosec,
-                       const cv::Mat &src_img);
+  bool processCallback(
+    const cv::Mat resized_img,
+    Eigen::Matrix3f transform_matrix,
+    std::uint64_t request_id,
+    int64_t timestamp_nanosec,
+    const cv::Mat &src_img);
 
 private:
   std::string model_path_;

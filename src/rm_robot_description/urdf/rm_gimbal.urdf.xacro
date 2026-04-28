@@ -3,15 +3,16 @@
 <robot name="rm_gimbal"
   xmlns:xacro="http://ros.org/wiki/xacro">
 
+  <xacro:arg name="odom_frame" default="odom_vision" />
   <xacro:arg name="xyz" default="0.0 0 0.0" />
   <xacro:arg name="rpy" default="0 0 0" />
 
-  <link name="odom" />
+  <link name="$(arg odom_frame)" />
 
   <link name="gimbal_link" />
 
   <joint name="gimbal_joint" type="floating">
-    <parent link="odom" />
+    <parent link="$(arg odom_frame)" />
     <child link="gimbal_link" />
   </joint>
 

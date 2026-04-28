@@ -79,7 +79,7 @@ private:
   void timerCallback();
 
   // Enable/Disable Rune Solver
-  bool enable_;
+  bool enable_ = false;
   rclcpp::Service<rm_interfaces::srv::SetMode>::SharedPtr set_mode_srv_;
 
   // Dynamic Parameter

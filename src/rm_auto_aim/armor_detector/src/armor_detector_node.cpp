@@ -29,6 +29,7 @@
 #include <vector>
 // ros2
 #include <cv_bridge/cv_bridge.h>
+#include <tf2/exceptions.h>
 #include <tf2/LinearMath/Matrix3x3.h>
 #include <tf2/LinearMath/Quaternion.h>
 #include <tf2/convert.h>
@@ -150,24 +151,48 @@ ArmorDetectorNode::ArmorDetectorNode(const rclcpp::NodeOptions &options)
 
 void ArmorDetectorNode::imageCallback(
     const sensor_msgs::msg::Image::ConstSharedPtr img_msg) {
+  auto update_camera_rotation =
+      [this](const geometry_msgs::msg::TransformStamped &odom_to_gimbal) {
+        auto msg_q = odom_to_gimbal.transform.rotation;
+        tf2::Quaternion tf_q;
+        tf2::fromMsg(msg_q, tf_q);
+        tf2::Matrix3x3 tf2_matrix = tf2::Matrix3x3(tf_q);
+        imu_to_camera_ << tf2_matrix.getRow(0)[0], tf2_matrix.getRow(0)[1],
+            tf2_matrix.getRow(0)[2], tf2_matrix.getRow(1)[0],
+            tf2_matrix.getRow(1)[1], tf2_matrix.getRow(1)[2],
+            tf2_matrix.getRow(2)[0], tf2_matrix.getRow(2)[1],
+            tf2_matrix.getRow(2)[2];
+      };
+
   // Get the transform from odom to gimbal
   try {
     rclcpp::Time target_time = img_msg->header.stamp;
     auto odom_to_gimbal = tf2_buffer_->lookupTransform(
         odom_frame_, img_msg->header.frame_id, target_time,
-        rclcpp::Duration::from_seconds(0.01));
-    auto msg_q = odom_to_gimbal.transform.rotation;
-    tf2::Quaternion tf_q;
-    tf2::fromMsg(msg_q, tf_q);
-    tf2::Matrix3x3 tf2_matrix = tf2::Matrix3x3(tf_q);
-    imu_to_camera_ << tf2_matrix.getRow(0)[0], tf2_matrix.getRow(0)[1],
-        tf2_matrix.getRow(0)[2], tf2_matrix.getRow(1)[0],
-        tf2_matrix.getRow(1)[1], tf2_matrix.getRow(1)[2],
-        tf2_matrix.getRow(2)[0], tf2_matrix.getRow(2)[1],
-        tf2_matrix.getRow(2)[2];
-  } catch (...) {
-    FYT_ERROR("armor_detector", "Something Wrong when lookUpTransform");
-    return;
+        rclcpp::Duration::from_seconds(0.05));
+    update_camera_rotation(odom_to_gimbal);
+  } catch (const tf2::TransformException &ex) {
+    try {
+      auto latest_odom_to_gimbal = tf2_buffer_->lookupTransform(
+          odom_frame_, img_msg->header.frame_id,
+          rclcpp::Time(0, 0, this->get_clock()->get_clock_type()),
+          rclcpp::Duration::from_seconds(0.01));
+      update_camera_rotation(latest_odom_to_gimbal);
+      RCLCPP_WARN_THROTTLE(
+          this->get_logger(), *this->get_clock(), 2000,
+          "Falling back to latest transform from %s to %s for image stamp %.3fs",
+          img_msg->header.frame_id.c_str(), odom_frame_.c_str(),
+          rclcpp::Time(img_msg->header.stamp).seconds());
+    } catch (const tf2::TransformException &fallback_ex) {
+      FYT_ERROR("armor_detector",
+                "lookupTransform failed from {} to {} at {:.3f}s: {}; fallback to latest failed: {}",
+                img_msg->header.frame_id,
+                odom_frame_,
+                rclcpp::Time(img_msg->header.stamp).seconds(),
+                ex.what(),
+                fallback_ex.what());
+      return;
+    }
   }
 
   // Detect armors
